@@ -1,5 +1,73 @@
 import type { RequestData, Header, BodyType, HttpMethod } from '@shared/types'
 
+// Decodes a single ANSI-C ($'...') backslash escape starting right after the
+// backslash. Returns the decoded text and the index to resume scanning from.
+function readAnsiCEscape(s: string, i: number): { text: string; next: number } {
+  const c = s[i]
+  const readHex = (start: number, maxLen: number) => {
+    let j = start
+    let hex = ''
+    while (j < s.length && hex.length < maxLen && /[0-9a-fA-F]/.test(s[j])) {
+      hex += s[j]
+      j++
+    }
+    return { hex, next: j }
+  }
+
+  switch (c) {
+    case 'n':
+      return { text: '\n', next: i + 1 }
+    case 't':
+      return { text: '\t', next: i + 1 }
+    case 'r':
+      return { text: '\r', next: i + 1 }
+    case 'a':
+      return { text: '\x07', next: i + 1 }
+    case 'b':
+      return { text: '\b', next: i + 1 }
+    case 'f':
+      return { text: '\f', next: i + 1 }
+    case 'v':
+      return { text: '\v', next: i + 1 }
+    case 'e':
+    case 'E':
+      return { text: '\x1b', next: i + 1 }
+    case '\\':
+      return { text: '\\', next: i + 1 }
+    case "'":
+      return { text: "'", next: i + 1 }
+    case '"':
+      return { text: '"', next: i + 1 }
+    case '?':
+      return { text: '?', next: i + 1 }
+    case 'x': {
+      const { hex, next } = readHex(i + 1, 2)
+      return hex ? { text: String.fromCharCode(parseInt(hex, 16)), next } : { text: 'x', next: i + 1 }
+    }
+    case 'u': {
+      const { hex, next } = readHex(i + 1, 4)
+      return hex ? { text: String.fromCodePoint(parseInt(hex, 16)), next } : { text: 'u', next: i + 1 }
+    }
+    case 'U': {
+      const { hex, next } = readHex(i + 1, 8)
+      return hex ? { text: String.fromCodePoint(parseInt(hex, 16)), next } : { text: 'U', next: i + 1 }
+    }
+    default: {
+      if (/[0-7]/.test(c)) {
+        let j = i
+        let oct = ''
+        while (j < s.length && oct.length < 3 && /[0-7]/.test(s[j])) {
+          oct += s[j]
+          j++
+        }
+        return { text: String.fromCharCode(parseInt(oct, 8)), next: j }
+      }
+      // Unknown escape — keep the backslash and char literally
+      return { text: '\\' + c, next: i + 1 }
+    }
+  }
+}
+
 function tokenize(input: string): string[] {
   // Join backslash-newline continuations
   const flat = input.replace(/\\\r?\n/g, ' ').trim()
@@ -13,7 +81,23 @@ function tokenize(input: string): string[] {
 
     const ch = flat[i]
 
-    if (ch === "'" || ch === '"') {
+    if (ch === '$' && flat[i + 1] === "'") {
+      // ANSI-C quoted string, e.g. $'line1\nline2'
+      i += 2
+      let str = ''
+      while (i < flat.length && flat[i] !== "'") {
+        if (flat[i] === '\\' && i + 1 < flat.length) {
+          const { text, next } = readAnsiCEscape(flat, i + 1)
+          str += text
+          i = next
+        } else {
+          str += flat[i]
+          i++
+        }
+      }
+      i++ // closing quote
+      tokens.push(str)
+    } else if (ch === "'" || ch === '"') {
       const quote = ch
       i++
       let str = ''
