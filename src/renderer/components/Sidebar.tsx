@@ -1,7 +1,8 @@
 import React, { useState } from 'react'
-import { Clock, FolderOpen, ChevronDown, ChevronRight, Trash2, Plus, Radio } from 'lucide-react'
+import { Clock, FolderOpen, ChevronDown, ChevronRight, Trash2, Plus, Radio, Bot } from 'lucide-react'
 import { useStore } from '../store/useStore'
 import { methodText } from '../lib/methodTheme'
+import McpModal from './McpModal'
 import logo from '../assets/logo.png'
 import type { HistoryEntry, Project, SavedRequest } from '@shared/types'
 
@@ -101,7 +102,7 @@ function SavedItem({ saved, projectId }: { saved: SavedRequest; projectId: strin
   )
 }
 
-export default function Sidebar() {
+export default function Sidebar({ width = 256 }: { width?: number }) {
   const history = useStore((s) => s.history)
   const projects = useStore((s) => s.projects)
   const createProject = useStore((s) => s.createProject)
@@ -109,6 +110,7 @@ export default function Sidebar() {
   const [projectsOpen, setProjectsOpen] = useState(true)
   const [newProjectInput, setNewProjectInput] = useState(false)
   const [newProjectName, setNewProjectName] = useState('')
+  const [showMcp, setShowMcp] = useState(false)
 
   const handleCreateProject = () => {
     if (newProjectName.trim()) {
@@ -119,7 +121,8 @@ export default function Sidebar() {
   }
 
   return (
-    <div className="flex flex-col h-full bg-slate-800/60 border-r border-slate-700 overflow-hidden w-64 shrink-0">
+    <div style={{ width }}
+      className="flex flex-col h-full bg-slate-800/60 overflow-hidden shrink-0">
       {/* Header */}
       <div className="flex items-center gap-2.5 px-4 py-3 border-b border-slate-700">
         <img src={logo} alt="ZazaRequester logo" className="w-16 h-16 shrink-0" />
@@ -132,6 +135,13 @@ export default function Sidebar() {
       >
         <Radio size={14} /> Open Intercept
       </button>
+      <button
+        onClick={() => setShowMcp(true)}
+        className="flex items-center gap-2 mx-3 mb-2 px-3 py-2 bg-slate-700 hover:bg-indigo-600 rounded text-sm text-slate-200 transition-colors"
+      >
+        <Bot size={14} /> Agent access (MCP)
+      </button>
+      {showMcp && <McpModal onClose={() => setShowMcp(false)} />}
 
       <div className="flex-1 overflow-auto py-2">
         {/* History section */}

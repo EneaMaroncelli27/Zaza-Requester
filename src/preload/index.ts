@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { RequestData, AppStore } from '../shared/types'
+import { MCP_IPC, type McpStatus } from '../shared/mcp'
 import { IPC, type ResolveCommand, type CapturedRequestDto, type RequestEdit } from '../shared/intercept'
 
 contextBridge.exposeInMainWorld('api', {
@@ -11,6 +12,14 @@ contextBridge.exposeInMainWorld('api', {
   // clean up and avoid duplicate handlers (e.g. React StrictMode double-invoke).
   showIntercept: () => ipcRenderer.send(IPC.SHOW_INTERCEPT),
   showBuilder: () => ipcRenderer.send(IPC.SHOW_BUILDER),
+  mcpStatus: (): Promise<McpStatus> => ipcRenderer.invoke(MCP_IPC.GET_STATUS),
+  mcpSetEnabled: (enabled: boolean): Promise<McpStatus> => ipcRenderer.invoke(MCP_IPC.SET_ENABLED, enabled),
+  mcpRegenerateToken: (): Promise<McpStatus> => ipcRenderer.invoke(MCP_IPC.REGENERATE_TOKEN),
+  onStoreChanged: (cb: () => void) => {
+    const handler = (): void => cb()
+    ipcRenderer.on(MCP_IPC.ON_STORE_CHANGED, handler)
+    return () => ipcRenderer.removeListener(MCP_IPC.ON_STORE_CHANGED, handler)
+  },
   onLoadRequest: (cb: (req: RequestData) => void) => {
     const handler = (_e: unknown, req: RequestData): void => cb(req)
     ipcRenderer.on(IPC.ON_LOAD_REQUEST, handler)

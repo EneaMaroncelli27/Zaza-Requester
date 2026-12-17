@@ -5,13 +5,26 @@ import ResponsePanel from './components/ResponsePanel'
 import InterceptApp from './intercept/InterceptApp'
 import { useStore } from './store/useStore'
 import { useResizableSplit } from './hooks/useResizableSplit'
+import { useResizableSidebar } from './hooks/useResizableSidebar'
 
 function BuilderView() {
   const { containerRef, ratio, dragging, onMouseDown } = useResizableSplit()
+  const sidebar = useResizableSidebar()
 
   return (
     <div className="flex h-screen bg-app overflow-hidden">
-      <Sidebar />
+      <Sidebar width={sidebar.width} />
+
+      {/* Draggable sidebar divider */}
+      <div
+        onMouseDown={sidebar.onMouseDown}
+        className={`relative w-1 shrink-0 cursor-col-resize bg-hair transition-colors ${
+          sidebar.dragging ? 'bg-slate-500' : 'hover:bg-slate-600'
+        }`}
+      >
+        <div className="absolute inset-y-0 -left-1 -right-1" />
+      </div>
+
       <div ref={containerRef} className="flex flex-col flex-1 overflow-hidden">
         <div
           className="flex flex-col min-h-0 overflow-hidden"
@@ -53,7 +66,9 @@ export default function App() {
       useStore.getState().importRequest(req)
       useStore.getState().setView('builder')
     })
-    return off
+    // An agent changed the store via MCP: reload so the sidebar shows it.
+    const offStore = window.api.onStoreChanged(() => { void initStore() })
+    return () => { off(); offStore() }
   }, [initStore])
 
   // Keep the native intercept browser overlay (owned by the main process) in

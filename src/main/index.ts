@@ -5,6 +5,7 @@ import { registerIpcHandlers } from './ipc'
 import { startInterceptProxy, createInterceptView } from './interceptWindow'
 import { IPC, type ResolveCommand } from '../shared/intercept'
 import { toRequestData } from './proxy/requestModel'
+import { registerMcp } from './mcp/manager'
 
 // Load the window icon as a nativeImage. On Linux X11 a bare string path from
 // inside the asar archive does not reliably populate _NET_WM_ICON, so we
@@ -147,6 +148,8 @@ app.whenReady().then(async () => {
 
   mainWin = createWindow()
   mainWin.on('resize', layoutInterceptView)
+  const mcp = registerMcp(() => mainWin)
+  app.on('before-quit', () => { void mcp.stop() })
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) mainWin = createWindow()

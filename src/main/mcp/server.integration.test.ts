@@ -1,0 +1,68 @@
+import { afterAll, beforeAll, expect, test } from 'bun:test'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import type { AppStore } from '../../shared/types'
+import { startMcpHttp, type McpHttpHandle } from './server'
+
+let store: AppStore = { history: [], projects: [] }
+let changed = 0
+let handle: McpHttpHandle
+const TOKEN = 'secret-token'
+
+beforeAll(async () => {
+  handle = await startMcpHttp(
+    {
+      readStore: () => store,
+      writeStore: (s) => { store = s },
+      onStoreChanged: () => { changed++ },
+      execute: async () => ({ status: 200, statusText: 'OK', headers: [], body: 'hi', durationMs: 1, sizeBytes: 2 })
+    },
+    { port: 0, token: TOKEN }
+  )
+})
+afterAll(() => handle.close())
+
+const url = () => new URL(`http://127.0.0.1:${handle.port}/mcp`)
+
+async function connect(token = TOKEN): Promise<Client> {
+  const c = new Client({ name: 't', version: '0' })
+  await c.connect(new StreamableHTTPClientTransport(url(), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }))
+  return c
+}
+
+test('rejects missing/wrong token', async () => {
+  expect((await fetch(url(), { method: 'POST' })).status).toBe(401)
+  expect((await fetch(url(), { method: 'POST', headers: { Authorization: 'Bearer nope' } })).status).toBe(401)
+})
+
+test('lists tools', async () => {
+  const c = await connect()
+  const names = (await c.listTools()).tools.map((t) => t.name)
+  for (const n of ['list_projects', 'save_request', 'send_request', 'import_curl', 'delete_request']) expect(names).toContain(n)
+  await c.close()
+})
+
+test('save_request persists into project and notifies UI', async () => {
+  const c = await connect()
+  const before = changed
+  const r = await c.callTool({ name: 'save_request', arguments: { project: 'Demo', name: 'ping', url: 'https://x.test/p', method: 'POST', body: '{"a":1}' } })
+  expect(r.isError).toBeFalsy()
+  expect(store.projects[0].name).toBe('Demo')
+  expect(store.projects[0].requests[0].request).toMatchObject({ method: 'POST', bodyType: 'json', url: 'https://x.test/p' })
+  expect(changed).toBe(before + 1)
+  await c.close()
+})
+
+test('send_request by id and import_curl', async () => {
+  const c = await connect()
+  const id = store.projects[0].requests[0].id
+  const sent = await c.callTool({ name: 'send_request', arguments: { request_id: id } })
+  expect((sent.content as { text: string }[])[0].text).toContain('"status": 200')
+  const imp = await c.callTool({ name: 'import_curl', arguments: { curl: "curl -X PUT 'https://y.test/z' -H 'A: b'", project: 'Demo', name: 'from curl' } })
+  expect(imp.isError).toBeFalsy()
+  expect(store.projects[0].requests).toHaveLength(2)
+  expect(store.projects[0].requests[1].request.method).toBe('PUT')
+  const bad = await c.callTool({ name: 'get_request', arguments: { request_id: 'nope' } })
+  expect(bad.isError).toBe(true)
+  await c.close()
+})

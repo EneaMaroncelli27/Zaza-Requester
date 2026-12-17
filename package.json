@@ -21,11 +21,13 @@
     "@codemirror/theme-one-dark": "^6.1.2",
     "@fontsource/inter": "^5.2.8",
     "@fontsource/jetbrains-mono": "^5.2.8",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@uiw/react-codemirror": "^4.23.0",
     "lucide-react": "^0.454.0",
     "node-forge": "^1.4.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
+    "zod": "^4.6.7",
     "zustand": "^4.5.5"
   },
   "devDependencies": {

@@ -67,7 +67,8 @@ export default function RequestPanel() {
         <input
           value={url}
           onChange={(e) => setUrl(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && send()}
+          // Ctrl/Cmd+Enter is handled by the window listener; skip it here or it sends twice.
+          onKeyDown={(e) => e.key === 'Enter' && !e.ctrlKey && !e.metaKey && send()}
           placeholder="https://api.example.com/endpoint"
           className={`flex-1 bg-surface-2 border border-hair rounded px-3 py-1.5 text-sm text-ink placeholder-slate-500 outline-none transition-colors font-mono ${theme.ring}`}
           spellCheck={false}
