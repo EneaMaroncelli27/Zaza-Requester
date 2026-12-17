@@ -13,7 +13,7 @@
     "build:linux": "electron-vite build && electron-builder --linux",
     "build:appimage": "electron-vite build && electron-builder --linux AppImage",
     "build:deb": "electron-vite build && electron-builder --linux deb",
-    "test": "bun test src/main"
+    "test": "bun test src/main src/shared"
   },
   "dependencies": {
     "@codemirror/lang-html": "^6.4.11",

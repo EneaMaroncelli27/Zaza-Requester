@@ -47,7 +47,15 @@ export interface Project {
   requests: SavedRequest[]
 }
 
+export interface Variable {
+  key: string
+  value: string
+  enabled: boolean
+}
+
 export interface AppStore {
   history: HistoryEntry[]
   projects: Project[]
+  // Optional so stores written before variables existed (and MCP fixtures) stay valid.
+  variables?: Variable[]
 }
