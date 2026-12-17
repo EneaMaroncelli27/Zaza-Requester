@@ -1,4 +1,4 @@
-import type { AppStore, Project, RequestData, SavedRequest } from '../../shared/types'
+import type { AppStore, Project, RequestData, SavedRequest, Variable } from '../../shared/types'
 
 // Pure helpers over AppStore. Each returns a NEW store (never mutates) so the
 // caller decides when to persist. Errors are thrown as plain Error with a
@@ -87,4 +87,30 @@ export function deleteRequest(store: AppStore, requestId: string): AppStore {
     ...p,
     requests: p.requests.filter((r) => r.id !== requestId)
   }))
+}
+
+// Names must match what applyVariables can resolve ({{name}} → [\w.-]+).
+const VARIABLE_NAME = /^[\w.-]+$/
+
+/** Insert or update a global variable by key. `enabled` is kept on update when omitted. */
+export function setVariable(
+  store: AppStore,
+  key: string,
+  value: string,
+  enabled?: boolean
+): { store: AppStore; variable: Variable } {
+  if (!VARIABLE_NAME.test(key)) {
+    throw new Error(`Invalid variable name "${key}": use letters, digits, "_", "." or "-" only`)
+  }
+  const vars = store.variables ?? []
+  const existing = vars.find((v) => v.key === key)
+  const variable: Variable = { key, value, enabled: enabled ?? existing?.enabled ?? true }
+  const next = existing ? vars.map((v) => (v === existing ? variable : v)) : [...vars, variable]
+  return { store: { ...store, variables: next }, variable }
+}
+
+export function deleteVariable(store: AppStore, key: string): AppStore {
+  const vars = store.variables ?? []
+  if (!vars.some((v) => v.key === key)) throw new Error(`Variable not found: ${key}`)
+  return { ...store, variables: vars.filter((v) => v.key !== key) }
 }

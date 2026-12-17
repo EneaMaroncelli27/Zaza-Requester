@@ -5,6 +5,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { z } from 'zod'
 import type { AppStore, RequestData, ResponseData } from '../../shared/types'
 import { parseCurl } from '../../renderer/lib/curlParser'
+import { applyVariables } from '../../shared/variables'
 import * as ops from './storeOps'
 
 export interface McpDeps {
@@ -53,9 +54,10 @@ const fail = (e: unknown) => ({
 
 // Bodies can be huge; cap what goes back into the agent's context.
 const MAX_BODY_CHARS = 50_000
-function summarizeResponse(r: ResponseData) {
+function summarizeResponse(r: ResponseData, undefinedVariables: string[] = []) {
   const truncated = r.body.length > MAX_BODY_CHARS
   return {
+    ...(undefinedVariables.length ? { undefinedVariables } : {}),
     status: r.status,
     statusText: r.statusText,
     durationMs: r.durationMs,
@@ -189,7 +191,7 @@ export function createMcpServer(deps: McpDeps): McpServer {
   server.registerTool(
     'send_request',
     {
-      description: 'Execute an HTTP request via curl and return the response. Pass request_id to send a saved request, or the request fields inline. Not stored in history.',
+      description: 'Execute an HTTP request via curl and return the response. Pass request_id to send a saved request, or the request fields inline. {{name}} placeholders are replaced with the global variables (see list_variables); unknown names are sent as-is and listed in undefinedVariables. Not stored in history.',
       inputSchema: { request_id: z.string().optional(), ...requestShape, url: requestShape.url.optional() }
     },
     async ({ request_id, ...inline }) => {
@@ -198,7 +200,8 @@ export function createMcpServer(deps: McpDeps): McpServer {
         if (request_id) req = ops.findRequest(deps.readStore(), request_id).saved.request
         else if (inline.url) req = toRequestData({ ...inline, url: inline.url })
         else throw new Error('Provide request_id or url')
-        return text(summarizeResponse(await deps.execute(req)))
+        const { request, missing } = applyVariables(req, deps.readStore().variables ?? [])
+        return text(summarizeResponse(await deps.execute(request), missing))
       } catch (e) { return fail(e) }
     }
   )
@@ -224,6 +227,41 @@ export function createMcpServer(deps: McpDeps): McpServer {
             return { store: r.store, result: { requestId: r.saved.id, projectId: r.project.id, request } }
           })
         )
+      } catch (e) { return fail(e) }
+    }
+  )
+
+  server.registerTool(
+    'list_variables',
+    { description: 'List global variables (key, value, enabled). Use {{key}} in a request URL, header or body to insert the value.' },
+    async () => {
+      try { return text(deps.readStore().variables ?? []) } catch (e) { return fail(e) }
+    }
+  )
+
+  server.registerTool(
+    'set_variable',
+    {
+      description: 'Create or update a global variable by key. Reference it as {{key}} in the URL, headers or body of any request. Keys may contain letters, digits, "_", "." and "-".',
+      inputSchema: {
+        key: z.string().min(1),
+        value: z.string(),
+        enabled: z.boolean().optional().describe('Defaults to true for new variables; unchanged on update when omitted')
+      }
+    },
+    async ({ key, value, enabled }) => {
+      try {
+        return text(mutate((s) => { const r = ops.setVariable(s, key, value, enabled); return { store: r.store, result: r.variable } }))
+      } catch (e) { return fail(e) }
+    }
+  )
+
+  server.registerTool(
+    'delete_variable',
+    { description: 'Delete a global variable by key. Destructive.', inputSchema: { key: z.string() } },
+    async ({ key }) => {
+      try {
+        return text(mutate((s) => ({ store: ops.deleteVariable(s, key), result: `Deleted variable ${key}` })))
       } catch (e) { return fail(e) }
     }
   )

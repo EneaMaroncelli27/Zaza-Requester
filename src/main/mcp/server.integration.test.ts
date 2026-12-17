@@ -1,11 +1,12 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import type { AppStore } from '../../shared/types'
+import type { AppStore, RequestData } from '../../shared/types'
 import { startMcpHttp, type McpHttpHandle } from './server'
 
 let store: AppStore = { history: [], projects: [] }
 let changed = 0
+let lastExecuted: RequestData | null = null
 let handle: McpHttpHandle
 const TOKEN = 'secret-token'
 
@@ -15,7 +16,7 @@ beforeAll(async () => {
       readStore: () => store,
       writeStore: (s) => { store = s },
       onStoreChanged: () => { changed++ },
-      execute: async () => ({ status: 200, statusText: 'OK', headers: [], body: 'hi', durationMs: 1, sizeBytes: 2 })
+      execute: async (r) => { lastExecuted = r; return { status: 200, statusText: 'OK', headers: [], body: 'hi', durationMs: 1, sizeBytes: 2 } }
     },
     { port: 0, token: TOKEN }
   )
@@ -38,7 +39,7 @@ test('rejects missing/wrong token', async () => {
 test('lists tools', async () => {
   const c = await connect()
   const names = (await c.listTools()).tools.map((t) => t.name)
-  for (const n of ['list_projects', 'save_request', 'send_request', 'import_curl', 'delete_request']) expect(names).toContain(n)
+  for (const n of ['list_projects', 'save_request', 'send_request', 'import_curl', 'delete_request', 'list_variables', 'set_variable', 'delete_variable']) expect(names).toContain(n)
   await c.close()
 })
 
@@ -64,5 +65,40 @@ test('send_request by id and import_curl', async () => {
   expect(store.projects[0].requests[1].request.method).toBe('PUT')
   const bad = await c.callTool({ name: 'get_request', arguments: { request_id: 'nope' } })
   expect(bad.isError).toBe(true)
+  await c.close()
+})
+
+test('set_variable / list_variables / delete_variable round trip and notify UI', async () => {
+  const c = await connect()
+  const before = changed
+  const set = await c.callTool({ name: 'set_variable', arguments: { key: 'token', value: 'abc' } })
+  expect(set.isError).toBeFalsy()
+  expect(store.variables).toEqual([{ key: 'token', value: 'abc', enabled: true }])
+  expect(changed).toBe(before + 1)
+  const list = await c.callTool({ name: 'list_variables', arguments: {} })
+  expect((list.content as { text: string }[])[0].text).toContain('"token"')
+  const bad = await c.callTool({ name: 'set_variable', arguments: { key: 'bad name', value: 'x' } })
+  expect(bad.isError).toBe(true)
+  const del = await c.callTool({ name: 'delete_variable', arguments: { key: 'token' } })
+  expect(del.isError).toBeFalsy()
+  expect(store.variables).toEqual([])
+  expect(changed).toBe(before + 2)
+  await c.close()
+})
+
+test('send_request resolves variables for saved and inline requests, keeps stored request literal', async () => {
+  const c = await connect()
+  await c.callTool({ name: 'set_variable', arguments: { key: 'host', value: 'v.test' } })
+  const saved = await c.callTool({ name: 'save_request', arguments: { project: 'Vars', name: 'v', url: 'https://{{host}}/p', headers: [{ key: 'X', value: '{{host}}' }] } })
+  expect(saved.isError).toBeFalsy()
+  const id = store.projects.find((p) => p.name === 'Vars')!.requests[0].id
+  await c.callTool({ name: 'send_request', arguments: { request_id: id } })
+  expect(lastExecuted?.url).toBe('https://v.test/p')
+  expect(lastExecuted?.headers[0].value).toBe('v.test')
+  expect(store.projects.find((p) => p.name === 'Vars')!.requests[0].request.url).toBe('https://{{host}}/p')
+  await c.callTool({ name: 'send_request', arguments: { url: 'https://{{host}}/inline' } })
+  expect(lastExecuted?.url).toBe('https://v.test/inline')
+  const miss = await c.callTool({ name: 'send_request', arguments: { url: 'https://x.test/{{nope}}' } })
+  expect((miss.content as { text: string }[])[0].text).toContain('"undefinedVariables"')
   await c.close()
 })

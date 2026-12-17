@@ -40,6 +40,13 @@ test('reload after init (MCP store change) does not overwrite in-memory variable
   expect(useStore.getState().variables).toEqual([v('typed', 'x')])
 })
 
+test('reload with no pending local edit takes variables from disk (agent set them via MCP)', async () => {
+  await sleep(450)
+  disk = { history: [], projects: [], variables: [v('agent', '1')] }
+  await useStore.getState().initStore()
+  expect(useStore.getState().variables).toEqual([v('agent', '1')])
+})
+
 test('first load takes variables from disk, defaulting to empty for old stores', async () => {
   disk = { history: [], projects: [], variables: [v('d', '1')] }
   useStore.setState({ initialized: false })

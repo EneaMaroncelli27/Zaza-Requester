@@ -278,9 +278,9 @@ export const useStore = create<StoreState>((set, get) => ({
       set({
         history: stored.history ?? [],
         projects: stored.projects ?? [],
-        // Only the first load takes variables from disk: later reloads (MCP changed
-        // projects) must not clobber what the user is typing; MCP never edits variables.
-        variables: get().initialized ? get().variables : (stored.variables ?? []),
+        // Reloads (MCP changed the store, possibly variables) take disk state, except
+        // while a local variable edit is still waiting to be written: that edit is newer.
+        variables: persistVariablesLater.pending() ? get().variables : (stored.variables ?? []),
         initialized: true
       })
     } catch {

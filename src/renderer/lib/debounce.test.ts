@@ -28,3 +28,12 @@ test('flush with nothing pending does nothing', () => {
   d.flush()
   expect(n).toBe(0)
 })
+
+test('pending reflects whether a call is scheduled', async () => {
+  const d = debounce(() => {}, 20)
+  expect(d.pending()).toBe(false)
+  d()
+  expect(d.pending()).toBe(true)
+  await sleep(50)
+  expect(d.pending()).toBe(false)
+})
