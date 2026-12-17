@@ -12,6 +12,7 @@ import type {
   AppStore
 } from '@shared/types'
 import { applyVariables } from '@shared/variables'
+import { debounce } from '../lib/debounce'
 
 const MAX_HISTORY = 5
 
@@ -80,6 +81,16 @@ interface StoreState {
 function persist(history: HistoryEntry[], projects: Project[], variables: Variable[]): void {
   const store: AppStore = { history, projects, variables }
   window.api.writeStore(store).catch(console.error)
+}
+
+// Variables are edited per keystroke; coalesce disk writes. The write reads the
+// latest state when it fires, so it can never persist a stale snapshot.
+const persistVariablesLater = debounce(() => {
+  const s = useStore.getState()
+  persist(s.history, s.projects, s.variables)
+}, 300)
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeunload', () => persistVariablesLater.flush())
 }
 
 export const useStore = create<StoreState>((set, get) => ({
@@ -253,10 +264,8 @@ export const useStore = create<StoreState>((set, get) => ({
   },
 
   setVariables: (variables) => {
-    set((s) => {
-      persist(s.history, s.projects, variables)
-      return { variables }
-    })
+    set({ variables })
+    persistVariablesLater()
   },
 
   dismissMissingVariables: () => set({ missingVariables: [] }),
@@ -269,7 +278,9 @@ export const useStore = create<StoreState>((set, get) => ({
       set({
         history: stored.history ?? [],
         projects: stored.projects ?? [],
-        variables: stored.variables ?? [],
+        // Only the first load takes variables from disk: later reloads (MCP changed
+        // projects) must not clobber what the user is typing; MCP never edits variables.
+        variables: get().initialized ? get().variables : (stored.variables ?? []),
         initialized: true
       })
     } catch {
