@@ -7,6 +7,7 @@ import CurlImport from './CurlImport'
 import SaveModal from './SaveModal'
 import { METHOD_THEME } from '../lib/methodTheme'
 import { buildCurlCommand } from '../lib/buildCurlCommand'
+import { applyVariables } from '@shared/variables'
 import type { HttpMethod } from '@shared/types'
 
 const METHODS: HttpMethod[] = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']
@@ -18,6 +19,7 @@ export default function RequestPanel() {
   const url = useStore((s) => s.currentRequest.url)
   const headers = useStore((s) => s.currentRequest.headers)
   const request = useStore((s) => s.currentRequest)
+  const variables = useStore((s) => s.variables)
   const isLoading = useStore((s) => s.isLoading)
   const showSaveModal = useStore((s) => s.showSaveModal)
   const setMethod = useStore((s) => s.setMethod)
@@ -43,7 +45,7 @@ export default function RequestPanel() {
   }, [send])
 
   const handleCopyCurl = async () => {
-    await navigator.clipboard.writeText(buildCurlCommand(request))
+    await navigator.clipboard.writeText(buildCurlCommand(applyVariables(request, variables).request))
     setCopiedCurl(true)
     setTimeout(() => setCopiedCurl(false), 1500)
   }

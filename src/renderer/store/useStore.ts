@@ -8,8 +8,10 @@ import type {
   HistoryEntry,
   Project,
   SavedRequest,
+  Variable,
   AppStore
 } from '@shared/types'
+import { applyVariables } from '@shared/variables'
 
 const MAX_HISTORY = 5
 
@@ -41,6 +43,10 @@ interface StoreState {
   isLoading: boolean
   history: HistoryEntry[]
   projects: Project[]
+  // Global {{name}} variables, resolved into the request at send / copy time only.
+  variables: Variable[]
+  // Names referenced by the last sent request that had no enabled variable.
+  missingVariables: string[]
   showSaveModal: boolean
   initialized: boolean
   // Bumped only when the body is replaced by an external load (import / history /
@@ -65,12 +71,14 @@ interface StoreState {
   deleteProject: (id: string) => void
   deleteHistoryEntry: (id: string) => void
   deleteSaved: (projectId: string, requestId: string) => void
+  setVariables: (variables: Variable[]) => void
+  dismissMissingVariables: () => void
   setShowSaveModal: (show: boolean) => void
   initStore: () => Promise<void>
 }
 
-function persist(history: HistoryEntry[], projects: Project[]): void {
-  const store: AppStore = { history, projects }
+function persist(history: HistoryEntry[], projects: Project[], variables: Variable[]): void {
+  const store: AppStore = { history, projects, variables }
   window.api.writeStore(store).catch(console.error)
 }
 
@@ -84,6 +92,8 @@ export const useStore = create<StoreState>((set, get) => ({
   isLoading: false,
   history: [],
   projects: [],
+  variables: [],
+  missingVariables: [],
   showSaveModal: false,
   initialized: false,
   bodyVersion: 0,
@@ -138,15 +148,17 @@ export const useStore = create<StoreState>((set, get) => ({
     })),
 
   send: async () => {
-    const { currentRequest } = get()
+    const { currentRequest, variables } = get()
     if (!currentRequest.url.trim()) return
 
-    const sentUrl = currentRequest.url
-    const sentRequest = { ...currentRequest }
-    set({ isLoading: true, response: null, responseError: null })
+    // Resolve {{name}} for execution only; history / saved keep the literal text.
+    const { request: resolved, missing } = applyVariables(currentRequest, variables)
+    const sentUrl = resolved.url
+    const sentRequest = resolved
+    set({ isLoading: true, response: null, responseError: null, missingVariables: missing })
 
     try {
-      const response = await window.api.execute(currentRequest)
+      const response = await window.api.execute(resolved)
 
       const entry: HistoryEntry = {
         id: crypto.randomUUID(),
@@ -157,7 +169,7 @@ export const useStore = create<StoreState>((set, get) => ({
 
       set((s) => {
         const history = [entry, ...s.history].slice(0, MAX_HISTORY)
-        persist(history, s.projects)
+        persist(history, s.projects, s.variables)
         return {
           response,
           responseRequest: sentRequest,
@@ -198,7 +210,7 @@ export const useStore = create<StoreState>((set, get) => ({
     }
 
     set((s) => {
-      persist(s.history, updatedProjects)
+      persist(s.history, updatedProjects, s.variables)
       return { projects: updatedProjects, showSaveModal: false }
     })
   },
@@ -207,7 +219,7 @@ export const useStore = create<StoreState>((set, get) => ({
     const project: Project = { id: crypto.randomUUID(), name, requests: [] }
     set((s) => {
       const projects = [...s.projects, project]
-      persist(s.history, projects)
+      persist(s.history, projects, s.variables)
       return { projects }
     })
   },
@@ -215,7 +227,7 @@ export const useStore = create<StoreState>((set, get) => ({
   deleteProject: (id) => {
     set((s) => {
       const projects = s.projects.filter((p) => p.id !== id)
-      persist(s.history, projects)
+      persist(s.history, projects, s.variables)
       return { projects }
     })
   },
@@ -223,7 +235,7 @@ export const useStore = create<StoreState>((set, get) => ({
   deleteHistoryEntry: (id) => {
     set((s) => {
       const history = s.history.filter((e) => e.id !== id)
-      persist(history, s.projects)
+      persist(history, s.projects, s.variables)
       return { history }
     })
   },
@@ -235,10 +247,19 @@ export const useStore = create<StoreState>((set, get) => ({
           ? { ...p, requests: p.requests.filter((r) => r.id !== requestId) }
           : p
       )
-      persist(s.history, projects)
+      persist(s.history, projects, s.variables)
       return { projects }
     })
   },
+
+  setVariables: (variables) => {
+    set((s) => {
+      persist(s.history, s.projects, variables)
+      return { variables }
+    })
+  },
+
+  dismissMissingVariables: () => set({ missingVariables: [] }),
 
   setShowSaveModal: (show) => set({ showSaveModal: show }),
 
@@ -248,6 +269,7 @@ export const useStore = create<StoreState>((set, get) => ({
       set({
         history: stored.history ?? [],
         projects: stored.projects ?? [],
+        variables: stored.variables ?? [],
         initialized: true
       })
     } catch {
