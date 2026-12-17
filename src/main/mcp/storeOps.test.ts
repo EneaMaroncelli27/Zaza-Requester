@@ -47,4 +47,33 @@ describe('storeOps', () => {
     expect(ops.deleteProject(s.store, 'P').projects).toHaveLength(0)
     expect(() => ops.deleteRequest(s.store, 'zzz')).toThrow()
   })
+
+  test('setVariable inserts, then updates in place by key', () => {
+    const a = ops.setVariable(empty(), 'token', 'abc')
+    expect(a.store.variables).toEqual([{ key: 'token', value: 'abc', enabled: true }])
+    const b = ops.setVariable(a.store, 'token', 'xyz')
+    expect(b.store.variables).toEqual([{ key: 'token', value: 'xyz', enabled: true }])
+    const c = ops.setVariable(b.store, 'token', 'xyz', false)
+    expect(c.store.variables).toEqual([{ key: 'token', value: 'xyz', enabled: false }])
+  })
+
+  test('setVariable keeps enabled flag when omitted on update, does not mutate input', () => {
+    const a = ops.setVariable(empty(), 'k', '1', false).store
+    const b = ops.setVariable(a, 'k', '2')
+    expect(b.store.variables?.[0]).toEqual({ key: 'k', value: '2', enabled: false })
+    expect(a.variables?.[0].value).toBe('1')
+  })
+
+  test('setVariable rejects names that can never resolve', () => {
+    for (const bad of ['', ' ', 'has space', 'a/b', '{{x}}']) {
+      expect(() => ops.setVariable(empty(), bad, 'v')).toThrow(/name/i)
+    }
+    expect(() => ops.setVariable(empty(), 'ok.name-1_x', 'v')).not.toThrow()
+  })
+
+  test('deleteVariable removes by key and errors when missing', () => {
+    const s = ops.setVariable(empty(), 'a', '1').store
+    expect(ops.deleteVariable(s, 'a').variables).toEqual([])
+    expect(() => ops.deleteVariable(s, 'zzz')).toThrow(/not found/)
+  })
 })

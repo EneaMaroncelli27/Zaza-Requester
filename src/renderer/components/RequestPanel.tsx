@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react'
-import { Send, Save, Terminal, Check, Eraser } from 'lucide-react'
+import { Send, Save, Terminal, Check, Eraser, AlertTriangle, X } from 'lucide-react'
 import { useStore } from '../store/useStore'
 import HeadersEditor from './HeadersEditor'
 import BodyEditor from './BodyEditor'
@@ -7,6 +7,7 @@ import CurlImport from './CurlImport'
 import SaveModal from './SaveModal'
 import { METHOD_THEME } from '../lib/methodTheme'
 import { buildCurlCommand } from '../lib/buildCurlCommand'
+import { applyVariables } from '@shared/variables'
 import type { HttpMethod } from '@shared/types'
 
 const METHODS: HttpMethod[] = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']
@@ -18,6 +19,9 @@ export default function RequestPanel() {
   const url = useStore((s) => s.currentRequest.url)
   const headers = useStore((s) => s.currentRequest.headers)
   const request = useStore((s) => s.currentRequest)
+  const missingVariables = useStore((s) => s.missingVariables)
+  const dismissMissingVariables = useStore((s) => s.dismissMissingVariables)
+  const variables = useStore((s) => s.variables)
   const isLoading = useStore((s) => s.isLoading)
   const showSaveModal = useStore((s) => s.showSaveModal)
   const setMethod = useStore((s) => s.setMethod)
@@ -43,7 +47,7 @@ export default function RequestPanel() {
   }, [send])
 
   const handleCopyCurl = async () => {
-    await navigator.clipboard.writeText(buildCurlCommand(request))
+    await navigator.clipboard.writeText(buildCurlCommand(applyVariables(request, variables).request))
     setCopiedCurl(true)
     setTimeout(() => setCopiedCurl(false), 1500)
   }
@@ -110,6 +114,22 @@ export default function RequestPanel() {
           <Eraser size={14} />
         </button>
       </div>
+
+      {missingVariables.length > 0 && (
+        <div className="flex items-center gap-2 px-4 py-2 border-b border-amber-500/30 bg-amber-500/10 text-amber-300 text-xs shrink-0">
+          <AlertTriangle size={14} className="shrink-0" />
+          <span className="flex-1 min-w-0 truncate">
+            Undefined variables: {missingVariables.map((n) => `{{${n}}}`).join(', ')} (sent as-is)
+          </span>
+          <button
+            onClick={dismissMissingVariables}
+            className="text-amber-300/70 hover:text-amber-200 transition-colors"
+            title="Dismiss"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
 
       {/* Tabs */}
       <div className="flex gap-1 px-4 py-2 border-b border-slate-700 bg-slate-800/20 shrink-0">

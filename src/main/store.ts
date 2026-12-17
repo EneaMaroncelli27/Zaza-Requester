@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { AppStore } from '../shared/types'
 
-const DEFAULT_STORE: AppStore = { history: [], projects: [] }
+const DEFAULT_STORE: AppStore = { history: [], projects: [], variables: [] }
 
 function getStorePath(): string {
   return path.join(app.getPath('userData'), 'store.json')
@@ -15,7 +15,8 @@ export function readStore(): AppStore {
     const parsed = JSON.parse(raw) as Partial<AppStore>
     return {
       history: parsed.history ?? [],
-      projects: parsed.projects ?? []
+      projects: parsed.projects ?? [],
+      variables: parsed.variables ?? []
     }
   } catch {
     return { ...DEFAULT_STORE }
