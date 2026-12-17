@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react'
 import Sidebar from './components/Sidebar'
 import RequestPanel from './components/RequestPanel'
+import VariablesPanel from './components/VariablesPanel'
 import ResponsePanel from './components/ResponsePanel'
 import InterceptApp from './intercept/InterceptApp'
 import { useStore } from './store/useStore'
@@ -47,6 +48,8 @@ function BuilderView() {
           <ResponsePanel />
         </div>
       </div>
+
+      <VariablesPanel />
     </div>
   )
 }
