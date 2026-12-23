@@ -102,3 +102,37 @@ test('send_request resolves variables for saved and inline requests, keeps store
   expect((miss.content as { text: string }[])[0].text).toContain('"undefinedVariables"')
   await c.close()
 })
+
+test('folders: create nested, save into, list and delete over MCP', async () => {
+  const c = await connect()
+  const textOf = (r: unknown) => (r as { content: { text: string }[] }).content[0].text
+  const call = (name: string, args: Record<string, unknown>) => c.callTool({ name, arguments: args })
+  const proj = () => store.projects.find((p) => p.name === 'Tree')!
+
+  await call('create_project', { name: 'Tree' })
+  const before = changed
+  await call('create_folder', { project: 'Tree', name: 'Auth' })
+  const nested = JSON.parse(textOf(await call('create_folder', { project: 'Tree', name: 'Login', parent: 'auth' })))
+  expect(nested.path).toBe('Auth/Login')
+  expect(changed).toBe(before + 2)
+
+  await call('save_request', { project: 'Tree', folder: 'Auth/Login', name: 'in', url: 'https://x.test/in' })
+  await call('import_curl', { project: 'Tree', folder: nested.folderId, name: 'curl', curl: 'curl https://x.test/c' })
+  await call('save_request', { project: 'Tree', name: 'root', url: 'https://x.test/root' })
+  expect(proj().requests.map((r) => r.folderId)).toEqual([nested.folderId, nested.folderId, undefined])
+
+  const listed = JSON.parse(textOf(await call('list_projects', {}))).find((p: { name: string }) => p.name === 'Tree')
+  expect(listed.folders.map((f: { path: string }) => f.path)).toEqual(['Auth', 'Auth/Login'])
+  expect(listed.requests[0].folder).toBe('Auth/Login')
+  expect(JSON.parse(textOf(await call('get_request', { request_id: proj().requests[0].id }))).folder).toBe('Auth/Login')
+
+  // A bad folder fails without writing anything, not even a missing project.
+  const bad = await call('save_request', { project: 'Fresh', folder: 'nope', name: 'x', url: 'https://x.test' })
+  expect(bad.isError).toBe(true)
+  expect(store.projects.some((p) => p.name === 'Fresh')).toBe(false)
+
+  expect((await call('delete_folder', { project: 'Tree', folder: 'Auth' })).isError).toBeFalsy()
+  expect(proj().folders).toEqual([])
+  expect(proj().requests.map((r) => r.name)).toEqual(['root'])
+  await c.close()
+})

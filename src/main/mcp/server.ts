@@ -6,6 +6,7 @@ import { z } from 'zod'
 import type { AppStore, RequestData, ResponseData } from '../../shared/types'
 import { parseCurl } from '../../renderer/lib/curlParser'
 import { applyVariables } from '../../shared/variables'
+import { folderPath, listFolders } from '../../shared/folders'
 import * as ops from './storeOps'
 
 export interface McpDeps {
@@ -81,16 +82,18 @@ export function createMcpServer(deps: McpDeps): McpServer {
 
   server.registerTool(
     'list_projects',
-    { description: 'List projects and their saved requests (ids, names, method, url).' },
+    { description: 'List projects with their folders (id, path) and saved requests (id, name, method, url, folder path).' },
     async () => {
       try {
         return text(
           deps.readStore().projects.map((p) => ({
             id: p.id,
             name: p.name,
+            folders: listFolders(p).map(({ folder, path }) => ({ id: folder.id, path })),
             requests: p.requests.map((r) => ({
               id: r.id,
               name: r.name,
+              folder: r.folderId && folderPath(p, r.folderId),
               method: r.request.method,
               url: r.request.url
             }))
@@ -123,21 +126,60 @@ export function createMcpServer(deps: McpDeps): McpServer {
   )
 
   server.registerTool(
-    'save_request',
+    'create_folder',
     {
-      description: 'Save a request into a project. Creates the project when it does not exist and create_project_if_missing is true.',
+      description: 'Create a folder inside a project, or inside another folder of that project when parent is given.',
       inputSchema: {
         project: z.string().describe('Project id or name'),
+        name: z.string().min(1).describe('Name of the new folder (a single level, not a path)'),
+        parent: z.string().optional().describe('Parent folder id or path like "Auth/Login". Omit for the project root')
+      }
+    },
+    async ({ project, name, parent }) => {
+      try {
+        return text(
+          mutate((s) => {
+            const r = ops.createFolder(s, project, name, parent)
+            return { store: r.store, result: { projectId: r.project.id, folderId: r.folder.id, path: folderPath(r.project, r.folder.id) } }
+          })
+        )
+      } catch (e) { return fail(e) }
+    }
+  )
+
+  server.registerTool(
+    'delete_folder',
+    {
+      description: 'Delete a folder with all its subfolders and every saved request inside them. Destructive.',
+      inputSchema: {
+        project: z.string().describe('Project id or name'),
+        folder: z.string().describe('Folder id or path like "Auth/Login"')
+      }
+    },
+    async ({ project, folder }) => {
+      try {
+        return text(mutate((s) => ({ store: ops.deleteFolder(s, project, folder), result: `Deleted folder ${folder}` })))
+      } catch (e) { return fail(e) }
+    }
+  )
+
+  server.registerTool(
+    'save_request',
+    {
+      description: 'Save a request into a project, optionally inside one of its folders. Creates the project when it does not exist and create_project_if_missing is true.',
+      inputSchema: {
+        project: z.string().describe('Project id or name'),
+        folder: z.string().optional().describe('Folder id or path like "Auth/Login"; must exist (see create_folder). Omit for the project root'),
         name: z.string().min(1).describe('Name for the saved request'),
         ...requestShape,
         create_project_if_missing: z.boolean().default(true)
       }
     },
-    async ({ project, name, create_project_if_missing, ...req }) => {
+    async ({ project, folder, name, create_project_if_missing, ...req }) => {
       try {
         return text(
           mutate((s) => {
-            const r = ops.saveRequest(s, project, name, toRequestData(req), { createProjectIfMissing: create_project_if_missing })
+            const r = ops.saveRequest(s, project, name, toRequestData(req), { createProjectIfMissing: create_project_if_missing, folder })
             return { store: r.store, result: { projectId: r.project.id, projectName: r.project.name, requestId: r.saved.id } }
           })
         )
@@ -151,7 +193,7 @@ export function createMcpServer(deps: McpDeps): McpServer {
     async ({ request_id }) => {
       try {
         const { project, saved } = ops.findRequest(deps.readStore(), request_id)
-        return text({ project: project.name, id: saved.id, name: saved.name, request: saved.request })
+        return text({ project: project.name, folder: saved.folderId && folderPath(project, saved.folderId), id: saved.id, name: saved.name, request: saved.request })
       } catch (e) { return fail(e) }
     }
   )
@@ -213,17 +255,18 @@ export function createMcpServer(deps: McpDeps): McpServer {
       inputSchema: {
         curl: z.string().min(1),
         project: z.string().optional().describe('Project id or name (created if missing)'),
+        folder: z.string().optional().describe('Folder id or path like "Auth/Login"; must exist (see create_folder). Omit for the project root'),
         name: z.string().optional()
       }
     },
-    async ({ curl, project, name }) => {
+    async ({ curl, project, folder, name }) => {
       try {
         const request = parseCurl(curl)
         if (!project) return text({ request })
         if (!name) throw new Error('name is required when project is given')
         return text(
           mutate((s) => {
-            const r = ops.saveRequest(s, project, name, request, { createProjectIfMissing: true })
+            const r = ops.saveRequest(s, project, name, request, { createProjectIfMissing: true, folder })
             return { store: r.store, result: { requestId: r.saved.id, projectId: r.project.id, request } }
           })
         )

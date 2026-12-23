@@ -57,3 +57,22 @@ test('first load takes variables from disk, defaulting to empty for old stores',
   await useStore.getState().initStore()
   expect(useStore.getState().variables).toEqual([])
 })
+
+test('folders: create nested, save into, and delete are persisted', () => {
+  const s = useStore.getState()
+  s.createProject('P')
+  const project = () => useStore.getState().projects[0]
+  s.createFolder(project().id, 'Auth')
+  const auth = project().folders![0]
+  s.createFolder(project().id, 'Login', auth.id)
+  const login = project().folders![1]
+  expect(login.parentId).toBe(auth.id)
+  s.saveToProject(project().id, 'in', undefined, login.id)
+  s.saveToProject(project().id, 'root')
+  expect(project().requests.map((r) => r.folderId)).toEqual([login.id, undefined])
+  expect(writes.at(-1)!.projects).toEqual(useStore.getState().projects)
+  s.deleteFolder(project().id, auth.id)
+  expect(project().folders).toEqual([])
+  expect(project().requests.map((r) => r.name)).toEqual(['root'])
+  expect(writes.at(-1)!.projects).toEqual(useStore.getState().projects)
+})

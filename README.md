@@ -11,7 +11,7 @@ Built with Electron + React + TypeScript. Requests run by shelling out to the **
 - **Import cURL** — paste a command copied from the browser Network tab; it populates every field. **Copy as cURL** does the reverse.
 - **Response viewer** — status, timing, size; pretty-printed JSON; raw headers; one-click copy.
 - **HTML preview** — renders an HTML response as a real page in an isolated embedded browser (runs the site's own JS, loads its CSS — faithful for SSR and React/SPA sites).
-- **History & projects** — the last 5 requests are kept automatically; save any request permanently into a named project.
+- **History & projects** — the last 5 requests are kept automatically; save any request permanently into a named project, organised in nested folders if you like (hover a project or folder and click the folder-plus icon). Agents can manage folders over MCP too.
 - **Resizable** request/response split, persisted across launches.
 - **Intercept (beta)** — open a separate window with an embedded browser whose
   HTTP/HTTPS traffic is captured live; optionally pause requests to edit headers

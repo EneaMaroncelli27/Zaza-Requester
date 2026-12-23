@@ -1,10 +1,11 @@
 import React, { useState } from 'react'
-import { Clock, FolderOpen, ChevronDown, ChevronRight, Trash2, Plus, Radio, Bot } from 'lucide-react'
+import { Clock, FolderOpen, FolderPlus, ChevronDown, ChevronRight, Trash2, Plus, Radio, Bot } from 'lucide-react'
 import { useStore } from '../store/useStore'
 import { methodText } from '../lib/methodTheme'
 import McpModal from './McpModal'
 import logo from '../assets/logo.png'
-import type { HistoryEntry, Project, SavedRequest } from '@shared/types'
+import { childFolders, requestsIn } from '@shared/folders'
+import type { Folder, HistoryEntry, Project, SavedRequest } from '@shared/types'
 
 function truncateUrl(url: string): string {
   try {
@@ -47,46 +48,104 @@ function HistoryItem({ entry }: { entry: HistoryEntry }) {
   )
 }
 
-function ProjectItem({ project }: { project: Project }) {
+// Indentation per nesting level inside a project.
+const INDENT = 12
+
+function NewFolderInput({ depth, onCreate, onClose }: { depth: number; onCreate: (name: string) => void; onClose: () => void }) {
+  const [name, setName] = useState('')
+
+  return (
+    <div className="pr-3 py-1 mx-1" style={{ paddingLeft: 24 + depth * INDENT }}>
+      <input
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && name.trim()) { onCreate(name.trim()); onClose() }
+          if (e.key === 'Escape') onClose()
+        }}
+        onBlur={onClose}
+        placeholder="Folder name, then Enter"
+        autoFocus
+        className="w-full bg-slate-700 border border-indigo-500 rounded px-2 py-1 text-xs text-slate-100 placeholder-slate-500 outline-none"
+      />
+    </div>
+  )
+}
+
+// One collapsible row: the project itself (no folder), or one of its folders.
+// Renders its subfolders recursively, then the requests directly inside it.
+function TreeNode({ project, folder, depth = 0 }: { project: Project; folder?: Folder; depth?: number }) {
   const [open, setOpen] = useState(true)
-  const loadSaved = useStore((s) => s.loadSaved)
+  const [addingFolder, setAddingFolder] = useState(false)
   const deleteProject = useStore((s) => s.deleteProject)
-  const deleteSaved = useStore((s) => s.deleteSaved)
+  const createFolder = useStore((s) => s.createFolder)
+  const deleteFolder = useStore((s) => s.deleteFolder)
+
+  const folders = childFolders(project, folder?.id)
+  const requests = requestsIn(project, folder?.id)
 
   return (
     <div>
       <div
         onClick={() => setOpen((o) => !o)}
-        className="group flex items-center gap-1.5 px-3 py-1.5 hover:bg-slate-700/50 cursor-pointer rounded mx-1 transition-colors"
+        style={{ paddingLeft: 12 + depth * INDENT }}
+        className="group flex items-center gap-1.5 pr-3 py-1.5 hover:bg-slate-700/50 cursor-pointer rounded mx-1 transition-colors"
       >
-        {open ? <ChevronDown size={13} className="text-slate-500" /> : <ChevronRight size={13} className="text-slate-500" />}
+        {open ? <ChevronDown size={13} className="text-slate-500 shrink-0" /> : <ChevronRight size={13} className="text-slate-500 shrink-0" />}
         <FolderOpen size={13} className="text-slate-400 shrink-0" />
-        <span className="flex-1 text-xs text-slate-300 font-medium truncate">{project.name}</span>
+        <span className="flex-1 text-xs text-slate-300 font-medium truncate">{(folder ?? project).name}</span>
         <button
-          onClick={(e) => { e.stopPropagation(); deleteProject(project.id) }}
+          onClick={(e) => { e.stopPropagation(); setOpen(true); setAddingFolder(true) }}
+          title="New folder"
+          className="opacity-0 group-hover:opacity-100 text-slate-500 hover:text-indigo-400 transition-all"
+        >
+          <FolderPlus size={12} />
+        </button>
+        <button
+          onClick={(e) => {
+            e.stopPropagation()
+            if (folder) deleteFolder(project.id, folder.id)
+            else deleteProject(project.id)
+          }}
+          title={folder ? 'Delete folder and its contents' : 'Delete project'}
           className="opacity-0 group-hover:opacity-100 text-slate-500 hover:text-red-400 transition-all"
         >
           <Trash2 size={12} />
         </button>
       </div>
-      {open && project.requests.map((req) => (
-        <SavedItem key={req.id} saved={req} projectId={project.id} />
-      ))}
-      {open && project.requests.length === 0 && (
-        <p className="pl-10 py-1 text-xs text-slate-600 italic">Empty</p>
+      {open && (
+        <>
+          {addingFolder && (
+            <NewFolderInput
+              depth={depth}
+              onCreate={(name) => createFolder(project.id, name, folder?.id)}
+              onClose={() => setAddingFolder(false)}
+            />
+          )}
+          {folders.map((f) => (
+            <TreeNode key={f.id} project={project} folder={f} depth={depth + 1} />
+          ))}
+          {requests.map((req) => (
+            <SavedItem key={req.id} saved={req} projectId={project.id} depth={depth} />
+          ))}
+          {folders.length === 0 && requests.length === 0 && !addingFolder && (
+            <p className="py-1 text-xs text-slate-600 italic" style={{ paddingLeft: 40 + depth * INDENT }}>Empty</p>
+          )}
+        </>
       )}
     </div>
   )
 }
 
-function SavedItem({ saved, projectId }: { saved: SavedRequest; projectId: string }) {
+function SavedItem({ saved, projectId, depth }: { saved: SavedRequest; projectId: string; depth: number }) {
   const loadSaved = useStore((s) => s.loadSaved)
   const deleteSaved = useStore((s) => s.deleteSaved)
 
   return (
     <div
       onClick={() => loadSaved(saved)}
-      className="group flex items-center gap-2 pl-8 pr-3 py-1.5 hover:bg-slate-700/50 cursor-pointer rounded mx-1 transition-colors"
+      style={{ paddingLeft: 32 + depth * INDENT }}
+      className="group flex items-center gap-2 pr-3 py-1.5 hover:bg-slate-700/50 cursor-pointer rounded mx-1 transition-colors"
     >
       <span className={`text-xs font-bold font-mono w-12 shrink-0 ${methodText(saved.request.method)}`}>
         {saved.request.method}
@@ -213,7 +272,7 @@ export default function Sidebar({ width = 256 }: { width?: number }) {
               {projects.length === 0 && !newProjectInput ? (
                 <p className="px-4 py-2 text-xs text-slate-600 italic">No projects yet</p>
               ) : (
-                projects.map((p) => <ProjectItem key={p.id} project={p} />)
+                projects.map((p) => <TreeNode key={p.id} project={p} />)
               )}
             </div>
           )}

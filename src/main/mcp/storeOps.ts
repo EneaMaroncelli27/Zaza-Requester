@@ -1,4 +1,5 @@
-import type { AppStore, Project, RequestData, SavedRequest, Variable } from '../../shared/types'
+import type { AppStore, Folder, Project, RequestData, SavedRequest, Variable } from '../../shared/types'
+import { addFolder, findFolder, removeFolder } from '../../shared/folders'
 
 // Pure helpers over AppStore. Each returns a NEW store (never mutates) so the
 // caller decides when to persist. Errors are thrown as plain Error with a
@@ -29,12 +30,31 @@ function mapProject(store: AppStore, id: string, fn: (p: Project) => Project): A
   return { ...store, projects: store.projects.map((p) => (p.id === id ? fn(p) : p)) }
 }
 
+/** Create a folder in a project; parentRef (id or path) nests it inside another folder. */
+export function createFolder(
+  store: AppStore,
+  projectRef: string,
+  name: string,
+  parentRef?: string
+): { store: AppStore; project: Project; folder: Folder } {
+  const project = findProject(store, projectRef)
+  const parentId = parentRef ? findFolder(project, parentRef).id : undefined
+  const added = addFolder(project, name, parentId)
+  return { store: mapProject(store, project.id, () => added.project), project: added.project, folder: added.folder }
+}
+
+export function deleteFolder(store: AppStore, projectRef: string, folderRef: string): AppStore {
+  const project = findProject(store, projectRef)
+  const folder = findFolder(project, folderRef)
+  return mapProject(store, project.id, (p) => removeFolder(p, folder.id))
+}
+
 export function saveRequest(
   store: AppStore,
   projectRef: string,
   name: string,
   request: RequestData,
-  opts: { createProjectIfMissing?: boolean } = {}
+  opts: { createProjectIfMissing?: boolean; folder?: string } = {}
 ): { store: AppStore; project: Project; saved: SavedRequest } {
   const trimmed = name.trim()
   if (!trimmed) throw new Error('Request name is empty')
@@ -48,7 +68,8 @@ export function saveRequest(
     s = created.store
     project = created.project
   }
-  const saved: SavedRequest = { id: crypto.randomUUID(), name: trimmed, request }
+  const folderId = opts.folder ? findFolder(project, opts.folder).id : undefined
+  const saved: SavedRequest = { id: crypto.randomUUID(), name: trimmed, request, ...(folderId ? { folderId } : {}) }
   s = mapProject(s, project.id, (p) => ({ ...p, requests: [...p.requests, saved] }))
   return { store: s, project: findProject(s, project.id), saved }
 }

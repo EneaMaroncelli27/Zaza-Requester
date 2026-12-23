@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { X } from 'lucide-react'
 import { useStore } from '../store/useStore'
+import { listFolders } from '@shared/folders'
 
 export default function SaveModal() {
   const projects = useStore((s) => s.projects)
@@ -12,11 +13,14 @@ export default function SaveModal() {
     projects[0]?.id ?? '__new__'
   )
   const [newProjectName, setNewProjectName] = useState('')
+  const [selectedFolder, setSelectedFolder] = useState('')
+  const project = projects.find((p) => p.id === selectedProject)
+  const folders = project ? listFolders(project) : []
 
   const handleSave = () => {
     if (!name.trim()) return
     if (selectedProject === '__new__' && !newProjectName.trim()) return
-    saveToProject(selectedProject, name.trim(), newProjectName.trim() || undefined)
+    saveToProject(selectedProject, name.trim(), newProjectName.trim() || undefined, selectedFolder || undefined)
   }
 
   return (
@@ -52,7 +56,7 @@ export default function SaveModal() {
             </label>
             <select
               value={selectedProject}
-              onChange={(e) => setSelectedProject(e.target.value)}
+              onChange={(e) => { setSelectedProject(e.target.value); setSelectedFolder('') }}
               className="w-full bg-slate-700 border border-slate-600 rounded px-3 py-2 text-sm text-slate-100 outline-none focus:border-indigo-500 transition-colors"
             >
               {projects.map((p) => (
@@ -61,6 +65,24 @@ export default function SaveModal() {
               <option value="__new__">+ New project</option>
             </select>
           </div>
+
+          {folders.length > 0 && (
+            <div>
+              <label className="text-xs text-slate-400 uppercase tracking-wider block mb-1.5">
+                Folder
+              </label>
+              <select
+                value={selectedFolder}
+                onChange={(e) => setSelectedFolder(e.target.value)}
+                className="w-full bg-slate-700 border border-slate-600 rounded px-3 py-2 text-sm text-slate-100 outline-none focus:border-indigo-500 transition-colors"
+              >
+                <option value="">(project root)</option>
+                {folders.map(({ folder, path }) => (
+                  <option key={folder.id} value={folder.id}>{path}</option>
+                ))}
+              </select>
+            </div>
+          )}
 
           {selectedProject === '__new__' && (
             <div>

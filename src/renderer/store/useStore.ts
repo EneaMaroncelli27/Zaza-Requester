@@ -12,6 +12,7 @@ import type {
   AppStore
 } from '@shared/types'
 import { applyVariables } from '@shared/variables'
+import { addFolder, removeFolder } from '@shared/folders'
 import { debounce } from '../lib/debounce'
 
 const MAX_HISTORY = 5
@@ -67,9 +68,11 @@ interface StoreState {
   loadFromHistory: (entry: HistoryEntry) => void
   loadSaved: (req: SavedRequest) => void
   send: () => Promise<void>
-  saveToProject: (projectId: string | '__new__', name: string, newProjectName?: string) => void
+  saveToProject: (projectId: string | '__new__', name: string, newProjectName?: string, folderId?: string) => void
   createProject: (name: string) => void
   deleteProject: (id: string) => void
+  createFolder: (projectId: string, name: string, parentId?: string) => void
+  deleteFolder: (projectId: string, folderId: string) => void
   deleteHistoryEntry: (id: string) => void
   deleteSaved: (projectId: string, requestId: string) => void
   setVariables: (variables: Variable[]) => void
@@ -197,7 +200,7 @@ export const useStore = create<StoreState>((set, get) => ({
     }
   },
 
-  saveToProject: (projectId, name, newProjectName) => {
+  saveToProject: (projectId, name, newProjectName, folderId) => {
     const { currentRequest, projects } = get()
     const saved: SavedRequest = {
       id: crypto.randomUUID(),
@@ -216,7 +219,9 @@ export const useStore = create<StoreState>((set, get) => ({
       updatedProjects = [...projects, newProject]
     } else {
       updatedProjects = projects.map((p) =>
-        p.id === projectId ? { ...p, requests: [...p.requests, saved] } : p
+        p.id === projectId
+          ? { ...p, requests: [...p.requests, folderId ? { ...saved, folderId } : saved] }
+          : p
       )
     }
 
@@ -238,6 +243,22 @@ export const useStore = create<StoreState>((set, get) => ({
   deleteProject: (id) => {
     set((s) => {
       const projects = s.projects.filter((p) => p.id !== id)
+      persist(s.history, projects, s.variables)
+      return { projects }
+    })
+  },
+
+  createFolder: (projectId, name, parentId) => {
+    set((s) => {
+      const projects = s.projects.map((p) => (p.id === projectId ? addFolder(p, name, parentId).project : p))
+      persist(s.history, projects, s.variables)
+      return { projects }
+    })
+  },
+
+  deleteFolder: (projectId, folderId) => {
+    set((s) => {
+      const projects = s.projects.map((p) => (p.id === projectId ? removeFolder(p, folderId) : p))
       persist(s.history, projects, s.variables)
       return { projects }
     })

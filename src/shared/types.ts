@@ -39,12 +39,23 @@ export interface SavedRequest {
   id: string
   name: string
   request: RequestData
+  // Folder holding this request; absent means the project root.
+  folderId?: string
+}
+
+export interface Folder {
+  id: string
+  name: string
+  // Containing folder; absent means the project root.
+  parentId?: string
 }
 
 export interface Project {
   id: string
   name: string
   requests: SavedRequest[]
+  // Flat list of all (nested) folders. Optional so older stores stay valid.
+  folders?: Folder[]
 }
 
 export interface Variable {
